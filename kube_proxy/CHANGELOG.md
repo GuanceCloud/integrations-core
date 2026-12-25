@@ -2,6 +2,22 @@
 
 <!-- towncrier release notes start -->
 
+## 10.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26243](https://github.com/DataDog/integrations-core/pull/26243))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26243](https://github.com/DataDog/integrations-core/pull/26243))
+
+## 9.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 9.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

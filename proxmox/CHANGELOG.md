@@ -2,6 +2,54 @@
 
 <!-- towncrier release notes start -->
 
+## 3.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* Add `hostname_source` option to use the Proxmox-configured VM name instead of the QEMU Guest Agent's hostname. ([#25371](https://github.com/DataDog/integrations-core/pull/25371))
+* A `proxmox_server` without a URL scheme now reports the API as down before failing the check run. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+## 2.7.0 / 2026-10-01 / Agent 7.85.0
+
+***Added***:
+
+* Add `proxmox.vm.cpu.max` and `proxmox.node.cpu.max` to report the vCPU count of each virtual machine and the logical processor count of each node. ([#25188](https://github.com/DataDog/integrations-core/pull/25188))
+
+## 2.6.1 / 2026-09-30 / Agent 7.84.2
+
+***Fixed***:
+
+* Handle null and error Proxmox API responses. Failures on the performance metrics, HA, or task endpoints are reported as check warnings instead of stopping the other collectors, and task collection failures are isolated per node. ([#24693](https://github.com/DataDog/integrations-core/pull/24693))
+
+## 2.6.0 / 2026-07-08 / Agent 7.82.0
+
+***Added***:
+
+* Add infra_mode tag to proxmox metrics. ([#24008](https://github.com/DataDog/integrations-core/pull/24008))
+
+## 2.5.2 / 2026-05-14 / Agent 7.80.0
+
+***Fixed***:
+
+* Re-order configuration fields by usage frequency. ([#23320](https://github.com/DataDog/integrations-core/pull/23320))
+
+## 2.5.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 2.5.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 2.4.1 / 2026-03-18
 
 ***Fixed***:

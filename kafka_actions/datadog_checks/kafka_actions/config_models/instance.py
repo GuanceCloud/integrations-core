@@ -20,6 +20,20 @@ from datadog_checks.base.utils.models import validation
 from . import defaults, validators
 
 
+SECURE_FIELD_NAMES = frozenset(
+    [
+        'sasl_kerberos_keytab',
+        'schema_registry_tls_ca_cert',
+        'schema_registry_tls_cert',
+        'schema_registry_tls_key',
+        'tls_ca_cert',
+        'tls_cert',
+        'tls_crlfile',
+        'tls_private_key',
+    ]
+)
+
+
 class CreateTopic(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -80,7 +94,9 @@ class ProduceMessage(BaseModel):
         examples=['MTIzNDU='],
     )
     partition: Optional[int] = Field(
-        -1, description='Specific partition (-1 for automatic partitioning)', examples=[-1]
+        -1,
+        description='Specific partition (-1 for automatic partitioning)',
+        examples=[-1],
     )
     topic: str = Field(..., description='Topic to produce to', examples=['test-topic'])
     value: str = Field(
@@ -108,10 +124,15 @@ class ReadMessages(BaseModel):
     )
     key_format: Optional[str] = Field(
         'json',
-        description='Message key format:\n- string: Plain UTF-8 text (most common for keys)\n- json: JSON data (strict validation, fails if not valid JSON)\n- bson: BSON (Binary JSON) data\n- protobuf: Protocol Buffers\n- avro: Apache Avro\n',
+        description='Message key format.\n\nSupported formats:\n- string: Plain UTF-8 text (most common for keys)\n- json: JSON data (strict validation, fails if not valid JSON)\n- bson: BSON (Binary JSON) data\n- protobuf: Protocol Buffers\n- avro: Apache Avro\n',
         examples=['json'],
     )
     key_schema: Optional[str] = Field(None, description='Schema definition for protobuf/avro key')
+    key_skip_bytes: Optional[int] = Field(
+        0,
+        description='Number of bytes to drop from the start of the message key before\ndeserialization. See value_skip_bytes for details. Default 0.\n',
+        examples=[1],
+    )
     key_uses_schema_registry: Optional[bool] = Field(False, description='Whether key uses Schema Registry format')
     max_scanned_messages: Optional[int] = Field(
         1000,
@@ -124,7 +145,9 @@ class ReadMessages(BaseModel):
         examples=[10],
     )
     partition: Optional[int] = Field(
-        -1, description='Specific partition to read from (-1 for all partitions)', examples=[-1]
+        -1,
+        description='Specific partition to read from (-1 for all partitions)',
+        examples=[-1],
     )
     start_offset: Optional[int] = Field(
         -1,
@@ -139,10 +162,15 @@ class ReadMessages(BaseModel):
     topic: str = Field(..., description='Topic to read messages from', examples=['orders'])
     value_format: Optional[str] = Field(
         'json',
-        description='Message value format:\n- json: JSON data (strict validation, fails if not valid JSON)\n- bson: BSON (Binary JSON) data\n- string: Plain UTF-8 text (use for non-JSON text messages)\n- protobuf: Protocol Buffers\n- avro: Apache Avro\nNote: If any message fails deserialization, the read_messages action will stop immediately.\nEnsure the format matches the actual messages in your topic.\n',
+        description='Message value format.\n\nSupported formats:\n- json: JSON data (strict validation, fails if not valid JSON)\n- bson: BSON (Binary JSON) data\n- string: Plain UTF-8 text (use for non-JSON text messages)\n- protobuf: Protocol Buffers\n- avro: Apache Avro\nNote: If any message fails deserialization, the read_messages action will stop immediately.\nEnsure the format matches the actual messages in your topic.\n',
         examples=['json'],
     )
     value_schema: Optional[str] = Field(None, description='Schema definition for protobuf/avro value')
+    value_skip_bytes: Optional[int] = Field(
+        0,
+        description="Number of bytes to drop from the start of the message value before\ndeserialization. Use this to strip a producer-side prefix that\nkafka_actions doesn't recognize natively — for example a 1-byte\nversion flag, a non-Confluent schema-registry envelope, or a\ntenant id prepended to every record. Applied before raw / json /\nbson / protobuf / avro decoding, and before Schema Registry\nmagic-byte detection. Default 0 (no bytes skipped).\n",
+        examples=[1],
+    )
     value_uses_schema_registry: Optional[bool] = Field(False, description='Whether value uses Schema Registry format')
 
 
@@ -179,8 +207,18 @@ class Offset(BaseModel):
         arbitrary_types_allowed=True,
         frozen=True,
     )
-    offset: int = Field(..., description='New offset value')
-    partition: int = Field(..., description='Partition number')
+    offset: Optional[int] = Field(
+        None,
+        description='Offset to commit. Use -2 for earliest (log-start), -1 for latest\n(high-watermark), or a non-negative integer for an explicit position.\nMutually exclusive with `timestamp`. Requires `partition`.\n',
+    )
+    partition: Optional[int] = Field(
+        None,
+        description='Non-negative partition number. Required when `offset` is specified.\nOptional when `timestamp` is specified. Omit to target all partitions.\n',
+    )
+    timestamp: Optional[int] = Field(
+        None,
+        description='Milliseconds since epoch. Resets to the first offset at or after this\ntimestamp. Partitions with no message at or after the timestamp are\nreset to latest. Mutually exclusive with `offset`.\n',
+    )
     topic: str = Field(..., description='Topic name')
 
 
@@ -193,9 +231,13 @@ class UpdateConsumerGroupOffsets(BaseModel):
     consumer_group: str = Field(..., description='Consumer group ID to update', examples=['order-processor'])
     offsets: tuple[Offset, ...] = Field(
         ...,
-        description='List of topic-partition-offset tuples to update',
+        description='List of offset specifications. Each entry must specify exactly one of `offset`\nor `timestamp`. See the action description for details.\n',
         examples=[
-            [{'offset': 1000, 'partition': 0, 'topic': 'orders'}, {'offset': 1500, 'partition': 1, 'topic': 'orders'}]
+            [
+                {'offset': 1000, 'partition': 0, 'topic': 'orders'},
+                {'offset': -2, 'partition': 1, 'topic': 'orders'},
+                {'timestamp': 1735689600000, 'topic': 'payments'},
+            ]
         ],
     )
 
@@ -212,10 +254,14 @@ class UpdateTopicConfig(BaseModel):
         examples=[{'max.message.bytes': '2097152', 'retention.ms': '1209600000'}],
     )
     delete_configs: Optional[tuple[str, ...]] = Field(
-        None, description='Configuration keys to reset to defaults', examples=[['retention.bytes', 'compression.type']]
+        None,
+        description='Configuration keys to reset to defaults',
+        examples=[['retention.bytes', 'compression.type']],
     )
     num_partitions: Optional[int] = Field(
-        None, description='New partition count (can only increase, cannot decrease)', examples=[12]
+        None,
+        description='New partition count (can only increase, cannot decrease)',
+        examples=[12],
     )
     topic: str = Field(..., description='Topic name to update', examples=['orders'])
 
@@ -279,6 +325,11 @@ class InstanceConfig(BaseModel):
         field_name = field.alias or info.field_name
         if field_name in info.context['configured_fields']:
             value = getattr(validators, f'instance_{info.field_name}', identity)(value, field=field)
+
+            if info.field_name in SECURE_FIELD_NAMES:
+                validation.security.check_field_trusted_provider(
+                    info.field_name, value, info.context.get('security_config')
+                )
         else:
             value = getattr(defaults, f'instance_{info.field_name}', lambda: value)()
 

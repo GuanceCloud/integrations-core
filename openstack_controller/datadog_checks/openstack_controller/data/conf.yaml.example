@@ -66,7 +66,7 @@ instances:
     # paginated_limit: 1000
 
     ## @param openstack_config_file_path - string - optional
-    ## Absolute path of the configuration file for the connection to openstack with openstacksdk.
+    ## Absolute path to the clouds.yaml file for the OpenStack cloud to monitor.
     #
     # openstack_config_file_path: <PATH_TO_YAML_FILE>
 
@@ -120,7 +120,9 @@ instances:
     # use_shortname: false
 
     ## @param endpoint_interface - string - optional - default: public
-    ## Indicates the visibility scope of the component's endpoints to use. The possible values are:
+    ## Indicates the visibility scope of the component's endpoints to use.
+    ##
+    ## The possible values are:
     ##   public: This endpoint is accessible from outside the cloud and typically denotes a public-facing URL or 
     ##       IP address.
     ##   internal: This endpoint is typically used for communication between services within the cloud 

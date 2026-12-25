@@ -2,6 +2,49 @@
 
 <!-- towncrier release notes start -->
 
+## 4.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* A read timeout while receiving the response body now logs the connection timeout warning instead of the connection failure warning. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Fixed***:
+
+* Document the `target_info` option in the configuration example. ([#26208](https://github.com/DataDog/integrations-core/pull/26208))
+
+## 3.5.2 / 2026-11-25
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 3.5.1 / 2026-05-14 / Agent 7.80.0
+
+***Fixed***:
+
+* Fix `get_version()` signature so version metadata is actually submitted. ([#23435](https://github.com/DataDog/integrations-core/pull/23435))
+
+## 3.5.0 / 2026-04-15 / Agent 7.79.0
+
+***Added***:
+
+* Include mapping for Traefik v3 metric ([#23025](https://github.com/DataDog/integrations-core/pull/23025))
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 3.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 3.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

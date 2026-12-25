@@ -2,6 +2,33 @@
 
 <!-- towncrier release notes start -->
 
+## 5.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 37.40.0. ([#26109](https://github.com/DataDog/integrations-core/pull/26109))
+
+***Added***:
+
+* Add an opt-in `collect_directory` mode that sends Active Directory users and computers to Datadog as generic resources. ([#26109](https://github.com/DataDog/integrations-core/pull/26109))
+* Add `domain_sid` to `active_directory_user` and `active_directory_computer` records. ([#26465](https://github.com/DataDog/integrations-core/pull/26465))
+
+***Fixed***:
+
+* Read Active Directory privileged group membership from `memberOf` instead of a search per group, falling back to that search when an ACL hides the DN of a nested group, skip records whose DN the Agent cannot read instead of failing the crawl, and warn when a crawl sends more records than `genresources.input_chan_size`. ([#26334](https://github.com/DataDog/integrations-core/pull/26334))
+
+## 4.8.0 / 2026-08-05 / Agent 7.83.0
+
+***Added***:
+
+* Update dependencies ([#24321](https://github.com/DataDog/integrations-core/pull/24321))
+
+## 4.7.0 / 2026-05-14 / Agent 7.80.0
+
+***Added***:
+
+* Expose the `include_total` option in the perf-counter spec, allowing the `_Total` aggregate instance to be collected for selected performance objects. ([#23530](https://github.com/DataDog/integrations-core/pull/23530))
+
 ## 4.6.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

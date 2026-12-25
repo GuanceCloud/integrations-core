@@ -14,26 +14,6 @@ def _stable_result(package: str = "postgres", dispatch: bool = True) -> list[dic
 
 
 # ---------------------------------------------------------------------------
-# _package_args
-# ---------------------------------------------------------------------------
-
-class TestPackageArgs:
-    @pytest.mark.parametrize("selected, expected", [
-        ("", ["all"]),
-        ("all", ["all"]),
-        ("ALL", ["all"]),
-        ('["postgres","mysql"]', ["postgres", "mysql"]),
-        ("[]", ["all"]),
-    ])
-    def test_returns_expected(self, selected, expected):
-        assert release_prepare._package_args(selected) == expected
-
-    def test_invalid_json_exits(self):
-        with pytest.raises(SystemExit):
-            release_prepare._package_args("invalid-json")
-
-
-# ---------------------------------------------------------------------------
 # _parse_is_stable_release
 # ---------------------------------------------------------------------------
 
@@ -63,9 +43,10 @@ class TestTag:
         check=True,
     )
 
-    def _run_tag(self, target: str, dry_run: bool, selected: str, side_effects):
-        with patch("release_prepare.subprocess.run", side_effect=side_effects) as mock_run:
-            release_prepare._tag(target, dry_run, selected)
+    def _run_tag(self, dry_run: bool, side_effects):
+        with patch("release_prepare.subprocess.run", side_effect=side_effects) as mock_run, \
+             patch("release_prepare._tags_at_head", create=True, return_value=set()):
+            release_prepare._tag(dry_run, ["all"])
         return mock_run
 
     def _side_effects(self, ddev_returncode: int = 0):
@@ -75,17 +56,25 @@ class TestTag:
             MagicMock(returncode=ddev_returncode),  # ddev release tag
         ]
 
-    @pytest.mark.parametrize("target, dry_run, expected_flag", [
-        ("prod", False, "--push"),
-        ("dev", False, "--no-push"),
-        ("prod", True, "--no-push"),
-    ])
-    def test_push_flag(self, target, dry_run, expected_flag):
-        mock_run = self._run_tag(target, dry_run, "", self._side_effects(0))
+    def test_tags_at_head(self):
+        result = MagicMock(stdout="postgres-1.0.0\nmysql-2.0.0\n")
+        with patch("release_prepare.subprocess.run", return_value=result) as mock_run:
+            tags = release_prepare._tags_at_head()
+        assert tags == {"postgres-1.0.0", "mysql-2.0.0"}
+        mock_run.assert_called_once_with(
+            ["git", "tag", "--points-at", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_always_creates_local_tags(self, dry_run):
+        mock_run = self._run_tag(dry_run, self._side_effects(0))
         assert mock_run.mock_calls == [
             self._GIT_NAME,
             self._GIT_EMAIL,
-            call(["ddev", "release", "tag", "all", "--skip-prerelease", expected_flag]),
+            call(["ddev", "release", "tag", "all", "--skip-prerelease", "--no-push"]),
         ]
 
     def test_exit_code_3_retries_with_no_fetch(self):
@@ -95,7 +84,7 @@ class TestTag:
             MagicMock(returncode=3),  # first ddev run → fetch failure
             MagicMock(returncode=0),  # retry with --no-fetch
         ]
-        mock_run = self._run_tag("dev", False, "", side_effects)
+        mock_run = self._run_tag(False, side_effects)
         assert mock_run.mock_calls == [
             self._GIT_NAME,
             self._GIT_EMAIL,
@@ -103,13 +92,32 @@ class TestTag:
             call(["ddev", "release", "tag", "all", "--skip-prerelease", "--no-push", "--no-fetch"]),
         ]
 
+    def test_returns_only_new_tags(self):
+        with patch(
+            "release_prepare._tags_at_head",
+            create=True,
+            side_effect=[{"existing-1.0.0"}, {"existing-1.0.0", "new-2.0.0"}],
+        ), patch("release_prepare.subprocess.run", side_effect=self._side_effects()):
+            new_tags = release_prepare._tag(False, ["all"])
+        assert new_tags == ["new-2.0.0"]
+
     @pytest.mark.parametrize("returncode", [0, 2])
     def test_success_exit_codes_do_not_exit(self, returncode):
-        self._run_tag("dev", False, "", self._side_effects(returncode))
+        self._run_tag(False, self._side_effects(returncode))
+
+    def test_usage_error_without_existing_tag(self):
+        with (
+            patch("release_prepare.get_version", return_value="1.2.3"),
+            patch("release_prepare._tags_at_head", return_value=set()),
+            patch("release_prepare.subprocess.run", side_effect=[*self._side_effects(2), MagicMock(returncode=1)]),
+            pytest.raises(SystemExit) as exc,
+        ):
+            release_prepare._tag(False, ["postgres"])
+        assert exc.value.code == 2
 
     def test_exit_code_1_raises_system_exit(self):
         with pytest.raises(SystemExit) as exc_info:
-            self._run_tag("dev", False, "", self._side_effects(1))
+            self._run_tag(False, self._side_effects(1))
         assert exc_info.value.code == 1
 
     def test_retry_also_fails_raises_system_exit(self):
@@ -120,8 +128,9 @@ class TestTag:
             MagicMock(returncode=1),  # retry with --no-fetch also fails
         ]
         with patch("release_prepare.subprocess.run", side_effect=side_effects) as mock_run, \
+             patch("release_prepare._tags_at_head", create=True, return_value=set()), \
              pytest.raises(SystemExit) as exc_info:
-            release_prepare._tag("dev", False, "")
+            release_prepare._tag(False, ["all"])
         assert exc_info.value.code == 1
         assert mock_run.mock_calls == [
             self._GIT_NAME,
@@ -174,28 +183,28 @@ class TestValidate:
         _, _ = self._setup(monkeypatch, tmp_path)
         with patch("release_prepare.subprocess.run", return_value=MagicMock(returncode=0)) as mock_run, \
              patch("release_prepare.validate_packages", return_value=_stable_result()):
-            release_prepare._validate(["postgres"], "auto", "integrations-core", "abc123", "prod", False, True)
+            release_prepare._validate(["postgres"], "auto", "integrations-core", "abc123", False, True)
         assert mock_run.mock_calls == [call(["ddev", "validate", "version", "postgres"])]
 
     def test_integrations_extras_skips_ddev_validate_version(self, monkeypatch, tmp_path):
         self._setup(monkeypatch, tmp_path)
         with patch("release_prepare.subprocess.run") as mock_run, \
              patch("release_prepare.validate_packages", return_value=_stable_result()):
-            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", "prod", False, True)
+            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", False, True)
         mock_run.assert_not_called()
 
     def test_ddev_nonzero_exits(self, monkeypatch, tmp_path):
         self._setup(monkeypatch, tmp_path)
         with patch("release_prepare.subprocess.run", return_value=MagicMock(returncode=2)), \
              pytest.raises(SystemExit) as exc_info:
-            release_prepare._validate(["postgres"], "auto", "integrations-core", "abc123", "prod", False, True)
+            release_prepare._validate(["postgres"], "auto", "integrations-core", "abc123", False, True)
         assert exc_info.value.code == 2
 
     def test_stable_on_pre_release_branch_exits(self, monkeypatch, tmp_path):
         _, summary_file = self._setup(monkeypatch, tmp_path)
         with patch("release_prepare.validate_packages", return_value=_stable_result(dispatch=False)), \
              pytest.raises(SystemExit) as exc_info:
-            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", "prod", False, False)
+            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", False, False)
         assert exc_info.value.code == 1
         assert len(summary_file.read_text()) > 0
 
@@ -204,18 +213,18 @@ class TestValidate:
         fragment_result = [{"package": "postgres", "version": "1.0.0", "type": HAS_FRAGMENTS, "dispatch": False}]
         with patch("release_prepare.validate_packages", return_value=fragment_result), \
              pytest.raises(SystemExit) as exc_info:
-            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", "prod", False, True)
+            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", False, True)
         assert exc_info.value.code == 1
         assert len(summary_file.read_text()) > 0
 
     def test_successful_validation_writes_json(self, monkeypatch, tmp_path):
         runner_temp, _ = self._setup(monkeypatch, tmp_path)
         with patch("release_prepare.validate_packages", return_value=_stable_result()):
-            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", "prod", False, True)
+            release_prepare._validate(["postgres"], "auto", "integrations-extras", "abc123", False, True)
         data = json.loads((runner_temp / "release_validation.json").read_text())
         assert data["mode"] == "auto"
         assert data["ref"] == "abc123"
-        assert data["target"] == "prod"
+        assert "target" not in data
 
 
 # ---------------------------------------------------------------------------
@@ -223,12 +232,6 @@ class TestValidate:
 # ---------------------------------------------------------------------------
 
 class TestMain:
-    _GIT_NAME = call(["git", "config", "user.name", "github-actions[bot]"], check=True)
-    _GIT_EMAIL = call(
-        ["git", "config", "user.email", "github-actions[bot]@users.noreply.github.com"],
-        check=True,
-    )
-
     def _setup_env(self, monkeypatch, tmp_path, extra: dict | None = None):
         github_output = tmp_path / "github_output"
         github_output.write_text("")
@@ -238,7 +241,7 @@ class TestMain:
         runner_temp.mkdir()
 
         env = {
-            "TARGET": "dev",
+            "CREATE_TAGS": "true",
             "DRY_RUN": "false",
             "SELECTED_PACKAGES": "",
             "SOURCE_REPO": "integrations-extras",
@@ -262,64 +265,177 @@ class TestMain:
                 result[key] = value
         return result
 
-    def _git_side_effects(self, ddev_returncode: int = 0):
-        return [
-            MagicMock(returncode=0),  # git config user.name
-            MagicMock(returncode=0),  # git config user.email
-            MagicMock(returncode=ddev_returncode),  # ddev release tag
-        ]
+    @pytest.mark.parametrize("packages, existing, expected", [
+        (["postgres", "mysql"], [], ["mysql-2.0.0", "postgres-1.0.0"]),
+        (["postgres", "mysql", "redisdb"], ["mysql-2.0.0"], ["postgres-1.0.0", "redisdb-3.0.0"]),
+    ])
+    def test_selected_releases(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        packages: list[str], existing: list[str], expected: list[str],
+    ):
+        output, _, runner = self._setup_env(monkeypatch, tmp_path, {
+            "SELECTED_PACKAGES": json.dumps(packages, indent=2), "DRY_RUN": "true",
+        })
+        monkeypatch.chdir(tmp_path)
+        versions = {"postgres": "1.0.0", "mysql": "2.0.0", "redisdb": "3.0.0"}
+        for name, version in versions.items():
+            about = tmp_path / name / "datadog_checks" / name / "__about__.py"
+            about.parent.mkdir(parents=True)
+            about.write_text(f'__version__ = "{version}"\n')
 
-    def test_no_packages_writes_false_and_summary(self, monkeypatch, tmp_path):
+        tags = set(existing)
+
+        def run(cmd: list[str], **kwargs: object) -> MagicMock:
+            if cmd[:2] == ["git", "tag"]:
+                return MagicMock(stdout="\n".join(tags))
+            if cmd[:2] == ["git", "show-ref"]:
+                return MagicMock(returncode=0 if cmd[-1].removeprefix("refs/tags/") in tags else 1)
+            if cmd[:2] == ["git", "config"]:
+                return MagicMock(returncode=0)
+            assert cmd[:3] == ["ddev", "release", "tag"]
+            assert "--no-push" in cmd
+            (name,) = [arg for arg in cmd[3:] if not arg.startswith("--")]
+            tag = f"{name}-{versions[name]}"
+            if tag in tags:
+                return MagicMock(returncode=2)
+            tags.add(tag)
+            return MagicMock(returncode=0)
+
+        with patch("release_prepare.subprocess.run", side_effect=run):
+            release_prepare.main()
+
+        outputs = self._read_outputs(output)
+        assert json.loads(outputs["new_tags"]) == expected
+        assert outputs["mode"].endswith("])")
+        results = json.loads((runner / "release_validation.json").read_text())["results"]
+        assert sorted(r["package"] for r in results if r["dispatch"]) == sorted(packages)
+
+    @pytest.mark.parametrize("selected", ['"postgres"', '["postgres", null]', '{"postgres": 1}', '["unknown"]'])
+    def test_invalid_selection(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, selected: str):
+        self._setup_env(monkeypatch, tmp_path, {"SELECTED_PACKAGES": selected})
+        monkeypatch.chdir(tmp_path)
+        with patch("release_prepare.get_all_packages", return_value=["postgres"]), pytest.raises(SystemExit) as exc:
+            release_prepare.main()
+        assert exc.value.code == 1
+
+    def test_empty_selection(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+        output, _, _ = self._setup_env(monkeypatch, tmp_path, {"SELECTED_PACKAGES": "[]"})
+        monkeypatch.chdir(tmp_path)
+        release_prepare.main()
+        outputs = self._read_outputs(output)
+        assert json.loads(outputs["new_tags"]) == []
+        assert json.loads(outputs["packages"]) == []
+
+    def test_no_packages_disables_tag_push_and_writes_summary(self, monkeypatch, tmp_path):
         github_output, github_summary, _ = self._setup_env(monkeypatch, tmp_path)
-        with patch("release_prepare.subprocess.run", side_effect=self._git_side_effects()), \
+        with patch("release_prepare._tag", return_value=["unknown-1.0.0"]), \
              patch("release_prepare.get_all_packages", return_value=[]), \
              patch("release_prepare.resolve_packages", return_value=([], "auto-detect from tags at HEAD")):
             release_prepare.main()
         outputs = self._read_outputs(github_output)
         assert outputs["has_packages"] == "false"
+        assert outputs["has_new_tags"] == "false"
+        assert json.loads(outputs["new_tags"]) == ["unknown-1.0.0"]
         assert "No packages detected" in github_summary.read_text()
 
-    def test_packages_detected_writes_outputs(self, monkeypatch, tmp_path):
+    def test_packages_detected_writes_tag_outputs(self, monkeypatch, tmp_path):
         github_output, _, _ = self._setup_env(monkeypatch, tmp_path)
         pkgs = ["postgres"]
-        with patch("release_prepare.subprocess.run", side_effect=self._git_side_effects()), \
+        with patch("release_prepare._tag", return_value=["postgres-1.0.0"]), \
              patch("release_prepare.get_all_packages", return_value=pkgs), \
              patch("release_prepare.resolve_packages", return_value=(pkgs, "auto-detect from tags at HEAD")), \
              patch("release_prepare.validate_packages", return_value=_stable_result()):
             release_prepare.main()
         outputs = self._read_outputs(github_output)
         assert outputs["has_packages"] == "true"
+        assert outputs["has_new_tags"] == "true"
         assert json.loads(outputs["packages"]) == pkgs
+        assert json.loads(outputs["new_tags"]) == ["postgres-1.0.0"]
+
+    def test_no_new_tags_disables_tag_push(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        about = tmp_path / "dummy" / "datadog_checks" / "dummy" / "__about__.py"
+        about.parent.mkdir(parents=True)
+        about.write_text('__version__ = "1.0.0"\n')
+
+        github_output, _, _ = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            extra={"SELECTED_PACKAGES": '["dummy"]'},
+        )
+        monkeypatch.chdir(tmp_path)
+
+        with patch("release_prepare._tag", return_value=[]):
+            release_prepare.main()
+
+        outputs = self._read_outputs(github_output)
+        assert outputs["has_packages"] == "true"
+        assert outputs["has_new_tags"] == "false"
+        assert json.loads(outputs["new_tags"]) == []
+
+    def test_create_tags_false_skips_tagging_and_detects_existing_tags(self, monkeypatch, tmp_path):
+        github_output, _, _ = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            extra={"CREATE_TAGS": "false"},
+        )
+        pkgs = ["postgres"]
+        with patch("release_prepare._tag") as mock_tag, \
+             patch("release_prepare.get_all_packages", return_value=pkgs), \
+             patch("release_prepare.resolve_packages", return_value=(pkgs, "auto-detect from tags at HEAD")), \
+             patch("release_prepare.validate_packages", return_value=_stable_result()):
+            release_prepare.main()
+        mock_tag.assert_not_called()
+        outputs = self._read_outputs(github_output)
+        assert json.loads(outputs["packages"]) == pkgs
+        assert json.loads(outputs["new_tags"]) == []
+        assert outputs["has_new_tags"] == "false"
+
+    def test_create_tags_false_auto_detect_with_no_tags_fails(self, monkeypatch, tmp_path, capsys):
+        self._setup_env(monkeypatch, tmp_path, extra={"CREATE_TAGS": "false"})
+        with patch("release_prepare._tag") as mock_tag, \
+             patch("release_prepare.get_all_packages", return_value=["postgres"]), \
+             patch(
+                 "release_prepare.resolve_packages",
+                 return_value=([], "auto-detect from tags at HEAD"),
+             ), \
+             pytest.raises(SystemExit) as exc_info:
+            release_prepare.main()
+        assert exc_info.value.code == 1
+        assert "no release tags point at the supplied source ref" in capsys.readouterr().err.lower()
+        mock_tag.assert_not_called()
+
+    def test_create_tags_false_allows_explicit_packages_without_tags(self, monkeypatch, tmp_path):
+        github_output, _, _ = self._setup_env(
+            monkeypatch,
+            tmp_path,
+            extra={"CREATE_TAGS": "false", "SELECTED_PACKAGES": '["postgres"]'},
+        )
+        with patch("release_prepare._tag") as mock_tag, \
+             patch("release_prepare.get_all_packages", return_value=["postgres"]), \
+             patch(
+                 "release_prepare.resolve_packages",
+                 return_value=(["postgres"], 'manual (["postgres"])'),
+             ), \
+             patch("release_prepare.validate_packages", return_value=_stable_result()):
+            release_prepare.main()
+        mock_tag.assert_not_called()
+        assert json.loads(self._read_outputs(github_output)["packages"]) == ["postgres"]
 
     def test_tag_failure_exits_before_detect(self, monkeypatch, tmp_path):
         self._setup_env(monkeypatch, tmp_path)
-        side_effects = [
-            MagicMock(returncode=0),  # git config user.name
-            MagicMock(returncode=0),  # git config user.email
-            MagicMock(returncode=1),  # ddev release tag fails
-        ]
-        with patch("release_prepare.subprocess.run", side_effect=side_effects), \
+        with patch("release_prepare._tag", side_effect=SystemExit(1)), \
              patch("release_prepare.get_all_packages") as mock_detect, \
              pytest.raises(SystemExit):
             release_prepare.main()
         mock_detect.assert_not_called()
 
-    def test_dry_run_uses_no_push_flag(self, monkeypatch, tmp_path):
-        self._setup_env(monkeypatch, tmp_path, extra={"DRY_RUN": "true", "TARGET": "prod"})
-        pkgs = ["postgres"]
-        with patch("release_prepare.subprocess.run", side_effect=self._git_side_effects()) as mock_run, \
-             patch("release_prepare.get_all_packages", return_value=pkgs), \
-             patch("release_prepare.resolve_packages", return_value=(pkgs, "auto-detect from tags at HEAD")), \
-             patch("release_prepare.validate_packages", return_value=_stable_result()):
-            release_prepare.main()
-        ddev_call = mock_run.mock_calls[2]
-        assert "--no-push" in ddev_call.args[0]
-
     def test_validate_failure_exits_from_main(self, monkeypatch, tmp_path):
         self._setup_env(monkeypatch, tmp_path)
         pkgs = ["postgres"]
         fragment_result = [{"package": "postgres", "version": "1.0.0", "type": HAS_FRAGMENTS, "dispatch": False}]
-        with patch("release_prepare.subprocess.run", side_effect=self._git_side_effects()), \
+        with patch("release_prepare._tag", return_value=["postgres-1.0.0"]), \
              patch("release_prepare.get_all_packages", return_value=pkgs), \
              patch("release_prepare.resolve_packages", return_value=(pkgs, "auto-detect from tags at HEAD")), \
              patch("release_prepare.validate_packages", return_value=fragment_result), \

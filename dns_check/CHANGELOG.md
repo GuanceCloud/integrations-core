@@ -2,7 +2,25 @@
 
 <!-- towncrier release notes start -->
 
-## 5.5.0 / 2026-03-18
+## 5.8.0 / 2026-12-22
+
+***Added***:
+
+* Support hostnames for the `nameserver` option. ([#26487](https://github.com/DataDog/integrations-core/pull/26487))
+
+## 5.7.0 / 2026-11-25
+
+***Added***:
+
+* Added metrics for connection dns_check status. ([#25271](https://github.com/DataDog/integrations-core/pull/25271))
+
+## 5.6.0 / 2026-11-16 / Agent 7.86.0
+
+***Security***:
+
+* Bump `dnspython` to 2.9.2 to address CVE-2026-114605. ([#25968](https://github.com/DataDog/integrations-core/pull/25968))
+
+## 5.5.0 / 2026-03-18 / Agent 7.78.0
 
 ***Added***:
 

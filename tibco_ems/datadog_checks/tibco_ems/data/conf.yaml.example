@@ -5,6 +5,10 @@ init_config:
     ## @param tibemsadmin - string - optional - default: /usr/bin/tibemsadmin
     ## The command or path to tibemsadmin (for example /usr/bin/tibemsadmin or docker exec <container> tibemsadmin)
     ## , which can be overwritten on an instance.
+    ##
+    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+    ## program, without arguments.
     #
     # tibemsadmin: /usr/bin/tibemsadmin
 
@@ -55,8 +59,18 @@ instances:
     ## , which can be overwritten on an instance.
     ##
     ## This overrides `tibemsadmin` defined in `init_config`.
+    ##
+    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+    ## program, without arguments.
     #
     # tibemsadmin: <TIBEMSADMIN>
+
+    ## @param use_ssl - boolean - optional - default: false
+    ## Set to `true` to connect to the Tibco EMS server using SSL (`ssl://host:port`).
+    ## When `false`, the check uses `tcp://host:port`.
+    #
+    # use_ssl: true
 
     ## @param tags - list of strings - optional
     ## A list of tags to attach to every metric and service check emitted by this instance.

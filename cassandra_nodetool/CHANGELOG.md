@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 3.4.1 / 2026-12-22
+
+***Fixed***:
+
+* Document that an untrusted configuration provider may only set the command option to a single absolute path to an allowlisted program. ([#26410](https://github.com/DataDog/integrations-core/pull/26410))
+
+## 3.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 3.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

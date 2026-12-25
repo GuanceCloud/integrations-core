@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2010-present
 # All rights reserved
 # Licensed under Simplified BSD License (see LICENSE)
+import asyncio
 import copy
 import fnmatch
 import functools
@@ -15,7 +16,9 @@ from concurrent import futures
 from typing import Any, DefaultDict, Dict, List, Optional, Pattern, Tuple  # noqa: F401
 
 from datadog_checks.base import AgentCheck, ConfigurationError, is_affirmative
+from datadog_checks.base.agent import datadog_agent
 from datadog_checks.base.errors import CheckException
+from datadog_checks.base.utils.models.validation.security import check_field_trusted_provider
 from datadog_checks.snmp.utils import extract_value
 
 from .commands import snmp_bulk, snmp_get, snmp_getnext
@@ -33,6 +36,7 @@ from .utils import (
     batches,
     get_default_profiles,
     get_profile_definition,
+    is_managed_profile_path,
     oid_pattern_specificity,
     recursively_expand_base_profiles,
     transform_index,
@@ -75,14 +79,55 @@ class SnmpCheck(AgentCheck):
             self.init_config.get('refresh_oids_cache_interval', InstanceConfig.DEFAULT_REFRESH_OIDS_CACHE_INTERVAL)
         )
 
-        self.profiles = self._load_profiles()
-        self.profiles_by_oid = self._get_profiles_mapping()
-
-        self._config = self._build_config(self.instance)
+        # With enforcement on, config-supplied files are validated against the config provider, which the Agent
+        # assigns only after construction, so profiles and the instance config are then built on first use.
+        # Read the setting directly: `security_config` caches the provider, which is not assigned yet.
+        self._validate_files = bool(datadog_agent.get_config('integration_ignore_untrusted_file_params'))
+        self._profiles: dict[str, dict[str, Any]] | None = None
+        self._profiles_by_oid: dict[str, str] | None = None
+        self._instance_config: InstanceConfig | None = None
+        if not self._validate_files:
+            self._instance_config = self._build_config(self.instance)
 
         self._last_fetch_number = 0
 
         self._submitted_metrics = 0
+
+    @property
+    def profiles(self) -> dict[str, dict[str, Any]]:
+        if self._profiles is None:
+            self._profiles = self._load_profiles()
+        return self._profiles
+
+    @property
+    def profiles_by_oid(self) -> dict[str, str]:
+        if self._profiles_by_oid is None:
+            self._profiles_by_oid = self._get_profiles_mapping()
+        return self._profiles_by_oid
+
+    @property
+    def _config(self) -> InstanceConfig:
+        if self._instance_config is None:
+            self._instance_config = self._build_config(self.instance)
+        return self._instance_config
+
+    @_config.setter
+    def _config(self, config: InstanceConfig) -> None:
+        self._instance_config = config
+
+    def _check_trusted_file(self, option: str, path: str) -> None:
+        """Reject a config-supplied file from an untrusted provider unless it is allowlisted."""
+        if not self._validate_files:
+            return
+        try:
+            check_field_trusted_provider(option, path, self.security_config)
+        except ValueError as e:
+            raise ConfigurationError(str(e)) from None
+
+    def _check_trusted_profile_file(self, option: str, path: str) -> None:
+        # Called by the profile loader right before it opens a file, with the path it resolved.
+        if not is_managed_profile_path(path):
+            self._check_trusted_file(option, path)
 
     def _get_next_fetch_id(self):
         # type: () -> str
@@ -111,14 +156,31 @@ class SnmpCheck(AgentCheck):
 
         profiles = {}
 
+        # With enforcement off, pass no callback so the loader does exactly what it did before.
+        validate = self._check_trusted_profile_file if self._validate_files else None
+
         for name, profile in configured_profiles.items():
             try:
-                definition = get_profile_definition(profile)
+                # Expansion edits the definition in place; copy it so a failed load, retried on the next run,
+                # does not merge base profiles into the configuration again.
+                definition = copy.deepcopy(get_profile_definition(profile, validate))
+            except ConfigurationError:
+                # A trusted-provider refusal surfaces as is, like the one raised while expanding base profiles.
+                raise
             except Exception as exc:
                 raise ConfigurationError("Couldn't read profile '{}': {}".format(name, exc))
 
+            # The references inside a managed profile file were not chosen by the configuration.
+            definition_file = profile.get('definition_file')
+            validate_base = validate
+            if validate is not None and isinstance(definition_file, str) and is_managed_profile_path(definition_file):
+                validate_base = None
+
             try:
-                recursively_expand_base_profiles(definition)
+                recursively_expand_base_profiles(definition, validate_base)
+            except ConfigurationError:
+                # A refused base profile fails the check rather than only skipping this profile.
+                raise
             except Exception as exc:
                 self.log.warning("Failed to expand base profiles in profile '%s': %s", name, exc)
                 continue
@@ -151,6 +213,8 @@ class SnmpCheck(AgentCheck):
 
     def _build_config(self, instance):
         # type: (dict) -> InstanceConfig
+        if self.mibs_path is not None:
+            self._check_trusted_file('mibs_folder', self.mibs_path)
         loader = MIBLoader.shared_instance() if self.optimize_mib_memory_usage else MIBLoader()
 
         return InstanceConfig(
@@ -385,7 +449,7 @@ class SnmpCheck(AgentCheck):
 
             sent = []
             for host, discovered in list(config.discovered_instances.items()):
-                future = executor.submit(self._check_device, discovered)  # type: Any
+                future = executor.submit(self._check_device, discovered, True)  # type: Any
                 sent.append(future)
                 future.add_done_callback(functools.partial(self._on_check_device_done, host))
             futures.wait(sent)
@@ -425,55 +489,88 @@ class SnmpCheck(AgentCheck):
             # Reset the counter if not's failing
             config.failing_instances.pop(host, None)
 
-    def _check_device(self, config):
-        # type: (InstanceConfig) -> Tuple[Optional[str], List[str]]
-        # Reset errors
-        if config.device is None:
-            raise RuntimeError('No device set')  # pragma: no cover
+    def _check_device(self, config, isolated_loop=False):
+        # type: (InstanceConfig, bool) -> Tuple[Optional[str], List[str]]
+        # Worker threads must pass isolated_loop=True.  pysnmp 7.x's AsyncioDispatcher
+        # captures asyncio.get_event_loop() when the first transport is registered; if
+        # multiple workers share the same loop, run_dispatcher() returns immediately on
+        # all but the first (loop.is_running() == True), leaving ctx={} and causing
+        # KeyError('error').  A fresh per-worker loop avoids the race and also prevents
+        # stale timer callbacks from stopping a subsequent check's run_forever() early.
+        loop = None
+        _prev_loop = None
+        if isolated_loop:
+            try:
+                _prev_loop = asyncio.get_event_loop()
+            except RuntimeError:
+                _prev_loop = None  # no loop in this thread yet (normal for worker threads)
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            config = copy.copy(config)
+            config.reinitialize_engine()
 
-        instance = config.instance
-        error = results = None
-        tags = config.tags
-        if config.oid_config.should_reset():
-            config.oid_config.reset()
+        # Outer try/finally: event loop teardown. Inner try/except/finally: SNMP error handling.
         try:
-            if not config.oid_config.has_oids():
-                sys_object_oid = self.fetch_sysobject_oid(config)
-                profile = self._profile_for_sysobject_oid(sys_object_oid)
-                config.refresh_with_profile(self.profiles[profile])
-                config.add_profile_tag(profile)
+            if config.device is None:
+                raise RuntimeError('No device set')  # pragma: no cover
 
-            if config.oid_config.has_oids():
-                self.log.debug('Querying %s', config.device)
-                config.add_uptime_metric()
-                results, scalar_oids, error = self.fetch_results(config)
-                config.oid_config.update_scalar_oids(scalar_oids)
-                tags = self.extract_metric_tags(config.parsed_metric_tags, results)
-                tags.extend(config.tags)
-                self.report_metrics(config.parsed_metrics, results, tags)
-        except CheckException as e:
-            error = str(e)
-            self.warning(error)
-        except Exception as e:
-            if not error:
-                error = 'Failed to collect metrics for {} - {}'.format(self._get_instance_name(instance), e)
-            self.log.debug(error, exc_info=True)
-            self.warning(error)
+            instance = config.instance
+            error = results = None
+            tags = config.tags
+            if config.oid_config.should_reset():
+                config.oid_config.reset()
+            try:
+                if not config.oid_config.has_oids():
+                    sys_object_oid = self.fetch_sysobject_oid(config)
+                    profile = self._profile_for_sysobject_oid(sys_object_oid)
+                    config.refresh_with_profile(self.profiles[profile])
+                    config.add_profile_tag(profile)
+
+                if config.oid_config.has_oids():
+                    self.log.debug('Querying %s', config.device)
+                    config.add_uptime_metric()
+                    results, scalar_oids, error = self.fetch_results(config)
+                    config.oid_config.update_scalar_oids(scalar_oids)
+                    tags = self.extract_metric_tags(config.parsed_metric_tags, results)
+                    tags.extend(config.tags)
+                    self.report_metrics(config.parsed_metrics, results, tags)
+            except CheckException as e:
+                error = str(e)
+                self.warning(error)
+            except Exception as e:
+                if not error:
+                    error = 'Failed to collect metrics for {} - {}'.format(self._get_instance_name(instance), e)
+                self.log.debug(error, exc_info=True)
+                self.warning(error)
+            finally:
+                # At this point, `tags` might include some extra tags added in try clause
+
+                # Sending `snmp.devices_monitored` with value 1 will allow users to count devices
+                # by using `sum by {X}` queries in UI. X being a tag like `autodiscovery_subnet`, `snmp_profile`, etc
+                self.gauge('snmp.devices_monitored', 1, tags=tags + [LOADER_TAG])
+
+                # Report service checks
+                status = self.OK
+                if error:
+                    status = self.CRITICAL
+                    if results:
+                        status = self.WARNING
+                self.service_check(self.SC_STATUS, status, tags=tags, message=error)
+            return error, tags
         finally:
-            # At this point, `tags` might include some extra tags added in try clause
-
-            # Sending `snmp.devices_monitored` with value 1 will allow users to count devices
-            # by using `sum by {X}` queries in UI. X being a tag like `autodiscovery_subnet`, `snmp_profile`, etc
-            self.gauge('snmp.devices_monitored', 1, tags=tags + [LOADER_TAG])
-
-            # Report service checks
-            status = self.OK
-            if error:
-                status = self.CRITICAL
-                if results:
-                    status = self.WARNING
-            self.service_check(self.SC_STATUS, status, tags=tags, message=error)
-        return error, tags
+            if loop is not None:
+                # Explicitly close the transport dispatcher to release UDP socket FDs.
+                # asyncio.all_tasks only cancels Task objects; the UdpAsyncioTransport is a
+                # DatagramProtocol/Transport pair — its FD is only released by close_dispatcher().
+                config._snmp_engine.transport_dispatcher.close_dispatcher()
+                # Cancel remaining pysnmp tasks (e.g. handle_timeout) and close the loop.
+                pending = asyncio.all_tasks(loop)
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                loop.close()
+                asyncio.set_event_loop(_prev_loop)  # restore so callers in the same thread still have a loop
 
     def extract_metric_tags(self, metric_tags, results):
         # type: (List[SymbolTag], Dict[str, dict]) -> List[str]

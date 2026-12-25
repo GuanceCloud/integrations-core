@@ -2,6 +2,38 @@
 
 <!-- towncrier release notes start -->
 
+## 7.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26227](https://github.com/DataDog/integrations-core/pull/26227))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26227](https://github.com/DataDog/integrations-core/pull/26227))
+
+***Fixed***:
+
+* Compute count deltas in the check so a leader election, which changes the `is_leader` tag, no longer submits each counter's lifetime total as a single value. ([#26123](https://github.com/DataDog/integrations-core/pull/26123))
+
+## 6.7.0 / 2026-10-29 / Agent 7.86.0
+
+***Added***:
+
+* Collect the `datadog.cluster_agent.metadata_streaming.history_resyncs` metric. ([#25819](https://github.com/DataDog/integrations-core/pull/25819))
+
+## 6.6.0 / 2026-09-02 / Agent 7.84.0
+
+***Added***:
+
+* Collect DatadogInstrumentation controller resource and reconciliation telemetry by default. ([#24966](https://github.com/DataDog/integrations-core/pull/24966))
+
+## 6.5.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 6.4.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

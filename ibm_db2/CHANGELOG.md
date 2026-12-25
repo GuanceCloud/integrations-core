@@ -2,6 +2,38 @@
 
 <!-- towncrier release notes start -->
 
+## 4.7.0 / 2026-12-22
+
+***Added***:
+
+* Add schema collection support for IBM Db2 Database Monitoring. ([#25330](https://github.com/DataDog/integrations-core/pull/25330))
+* Collect Db2 wait events and blockers with query activity. ([#26391](https://github.com/DataDog/integrations-core/pull/26391))
+* Collect obfuscated execution plans from cached Db2 sections when explicitly enabled. ([#26392](https://github.com/DataDog/integrations-core/pull/26392))
+* Add Db2 database resource counters and per-index and per-table activity metrics. ([#26468](https://github.com/DataDog/integrations-core/pull/26468))
+* Add estimated Db2 index size, table size, and table row count metrics. ([#26469](https://github.com/DataDog/integrations-core/pull/26469))
+
+***Fixed***:
+
+* Clarify Db2 schema collection settings and refresh the CLI package documentation link. ([#26355](https://github.com/DataDog/integrations-core/pull/26355))
+
+## 4.6.0 / 2026-11-25
+
+***Added***:
+
+* Add opt-in Query Activity collection for IBM Db2 Database Monitoring, with obfuscated running-query snapshots, execution identifiers, elapsed time, session context, SQL comments, and truncation indicators. ([#26078](https://github.com/DataDog/integrations-core/pull/26078))
+
+## 4.5.0 / 2026-10-29 / Agent 7.86.0
+
+***Added***:
+
+* Add Database Monitoring for IBM Db2 with query metrics and obfuscated full query text. Custom queries now run asynchronously on dedicated connections and submit metrics in the background, even when Database Monitoring is disabled. ([#25329](https://github.com/DataDog/integrations-core/pull/25329))
+
+## 4.4.0 / 2026-08-05 / Agent 7.83.0
+
+***Security***:
+
+* Expand the set of configuration fields protected behind integration security settings. ([#24646](https://github.com/DataDog/integrations-core/pull/24646))
+
 ## 4.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 5.0.0 / 2026-12-22
+
+***Changed***:
+
+* Upgrade `pymysql` to 1.2.4. Connections with `use_tls: true` now fail if the server does not support TLS instead of falling back to plaintext. ([#26335](https://github.com/DataDog/integrations-core/pull/26335))
+
+## 4.6.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 4.5.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

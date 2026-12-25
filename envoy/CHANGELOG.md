@@ -2,6 +2,62 @@
 
 <!-- towncrier release notes start -->
 
+## 7.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* A read timeout while receiving the response body is now reported as a timeout in the service check message. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Fixed***:
+
+* Document the `target_info` option in the configuration example. ([#26208](https://github.com/DataDog/integrations-core/pull/26208))
+
+## 6.8.1 / 2026-11-25
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 6.8.0 / 2026-09-02 / Agent 7.84.0
+
+***Added***:
+
+* Add container-based config discovery support. ([#24562](https://github.com/DataDog/integrations-core/pull/24562))
+* Add metrics for successful and failed gRPC access log flushes. ([#24785](https://github.com/DataDog/integrations-core/pull/24785))
+
+***Fixed***:
+
+* Require `datadog-checks-base>=38.0.0` since config discovery's IPv6 handling relies on it. ([#24562](https://github.com/DataDog/integrations-core/pull/24562))
+
+## 6.7.0 / 2026-08-05 / Agent 7.83.0
+
+***Added***:
+
+* Tag ``cluster.ratelimit`` counters with ``stat_prefix`` so global rate limit filters configured with a stat prefix are collected instead of dropped as an unknown tag. ([#24735](https://github.com/DataDog/integrations-core/pull/24735))
+
+## 6.6.0 / 2026-07-08 / Agent 7.82.0
+
+***Added***:
+
+* Add adaptive concurrency gradient controller metrics. ([#24237](https://github.com/DataDog/integrations-core/pull/24237))
+
+## 6.5.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 6.5.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 6.4.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

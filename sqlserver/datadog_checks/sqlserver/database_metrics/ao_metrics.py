@@ -4,6 +4,7 @@
 
 from typing import List
 
+from datadog_checks.sqlserver.const import ENGINE_EDITION_AZURE_MANAGED_INSTANCE
 from datadog_checks.sqlserver.utils import is_azure_database
 
 from .base import SqlserverDatabaseMetricsBase
@@ -89,6 +90,10 @@ class SqlserverAoMetrics(SqlserverDatabaseMetricsBase):
             f"include_ao_metrics={self.include_ao_metrics})"
         )
 
+    def _supports_secondary_lag_seconds(self) -> bool:
+        # Managed Instance supports this DMV column while reporting a non-boxed ProductMajorVersion.
+        return self.major_version >= 13 or self.engine_edition == ENGINE_EDITION_AZURE_MANAGED_INSTANCE
+
     def __get_query_ao_availability_groups(self) -> dict:
         """
         Construct the sys.availability_groups QueryExecutor configuration based on the SQL Server major version
@@ -132,7 +137,7 @@ class SqlserverAoMetrics(SqlserverDatabaseMetricsBase):
             # FC - sys.dm_hadr_cluster
             "FC.cluster_name": {
                 "name": "failover_cluster",
-                "type": "tag",
+                "type": "tag_not_null",
             },
         }
         column_definitions_metrics = {
@@ -168,7 +173,7 @@ class SqlserverAoMetrics(SqlserverDatabaseMetricsBase):
         }
 
         # Include metrics based on version
-        if self.major_version >= 13:
+        if self._supports_secondary_lag_seconds():
             column_definitions_metrics["DRS.secondary_lag_seconds"] = {
                 "name": "ao.secondary_lag_seconds",
                 "type": "gauge",
@@ -209,10 +214,11 @@ class SqlserverAoMetrics(SqlserverDatabaseMetricsBase):
                 INNER JOIN sys.dm_hadr_database_replica_states AS DRS ON AG.group_id = DRS.group_id
                     AND ADC.group_database_id = DRS.group_database_id
                     AND AR.replica_id = DRS.replica_id
-                -- `sys.dm_hadr_cluster` does not have a related column to join on, this cross join will add the
-                -- `cluster_name` column to every row by multiplying all the rows in the left table against
-                -- all the rows in the right table. Note, there will only be one row from `sys.dm_hadr_cluster`.
-                CROSS JOIN (SELECT TOP 1 cluster_name FROM sys.dm_hadr_cluster) AS FC
+                -- `sys.dm_hadr_cluster` does not have a related column to join on. OUTER APPLY attaches the
+                -- `cluster_name` column to every row while preserving those rows when `sys.dm_hadr_cluster`
+                -- returns no row, which happens when the WSFC node has no quorum. Note, there will only be
+                -- at most one row from `sys.dm_hadr_cluster`.
+                OUTER APPLY (SELECT TOP 1 cluster_name FROM sys.dm_hadr_cluster) AS FC
         """.strip().format(
                 sql_columns=", ".join(sql_columns),
             ),

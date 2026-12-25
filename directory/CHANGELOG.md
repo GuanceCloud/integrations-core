@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 4.5.1 / 2026-12-22
+
+***Fixed***:
+
+* Log the missing directory message at debug level instead of warning when `ignore_missing` is enabled. ([#26444](https://github.com/DataDog/integrations-core/pull/26444))
+
+## 4.5.0 / 2026-08-05 / Agent 7.83.0
+
+***Security***:
+
+* Expand the set of configuration fields protected behind integration security settings. ([#24646](https://github.com/DataDog/integrations-core/pull/24646))
+
 ## 4.4.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

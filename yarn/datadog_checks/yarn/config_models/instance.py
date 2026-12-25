@@ -21,6 +21,11 @@ from datadog_checks.base.utils.models import validation
 from . import defaults, validators
 
 
+SECURE_FIELD_NAMES = frozenset(
+    ['auth_token', 'kerberos_cache', 'kerberos_keytab', 'tls_ca_cert', 'tls_cert', 'tls_private_key']
+)
+
+
 class AuthToken(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -68,7 +73,18 @@ class InstanceConfig(BaseModel):
     collect_apps_all_states: Optional[bool] = None
     collect_apps_states_list: Optional[
         tuple[
-            Literal['ALL', 'NEW', 'NEW_SAVING', 'SUBMITTED', 'ACCEPTED', 'RUNNING', 'FINISHED', 'FAILED', 'KILLED'], ...
+            Literal[
+                'ALL',
+                'NEW',
+                'NEW_SAVING',
+                'SUBMITTED',
+                'ACCEPTED',
+                'RUNNING',
+                'FINISHED',
+                'FAILED',
+                'KILLED',
+            ],
+            ...,
         ]
     ] = None
     collect_node_metrics: Optional[bool] = None
@@ -123,6 +139,11 @@ class InstanceConfig(BaseModel):
         field_name = field.alias or info.field_name
         if field_name in info.context['configured_fields']:
             value = getattr(validators, f'instance_{info.field_name}', identity)(value, field=field)
+
+            if info.field_name in SECURE_FIELD_NAMES:
+                validation.security.check_field_trusted_provider(
+                    info.field_name, value, info.context.get('security_config')
+                )
         else:
             value = getattr(defaults, f'instance_{info.field_name}', lambda: value)()
 
